@@ -1,10 +1,14 @@
+import { useCallback } from 'react'
 import { fileIds } from './backup'
+import SyncStatus from './components/SyncStatus'
 import { saveFile } from './files'
 import { deleteFiles } from './fileStore'
 import { languages, useLanguage } from './i18n'
 import { link, useRoute } from './route'
 import { rawStoredData, useStore } from './store'
+import { useSync } from './sync/useSync'
 import { listDays, upsert, type Trip } from './trips'
+import AccountView from './views/AccountView'
 import BookingsView from './views/BookingsView'
 import ConversationView from './views/ConversationView'
 import ConverterView from './views/ConverterView'
@@ -15,6 +19,7 @@ import GuideView from './views/GuideView'
 import NearbyView from './views/NearbyView'
 import IdeasView from './views/IdeasView'
 import RouteView from './views/RouteView'
+import ShareView from './views/ShareView'
 import TranslatorView from './views/TranslatorView'
 import TripList from './views/TripList'
 import TripView from './views/TripView'
@@ -27,19 +32,37 @@ export default function App() {
 
   const trip = data.trips.find((candidate) => candidate.id === route.tripId)
 
-  function changeTrip(id: string, change: (trip: Trip) => Trip) {
+  const changeTrip = useCallback((id: string, change: (trip: Trip) => Trip) => {
     return update((current) => {
       const existing = current.trips.find((candidate) => candidate.id === id)
       if (!existing) return current
       const changed = { ...change(existing), updatedAt: new Date().toISOString() }
       return { ...current, trips: upsert(current.trips, changed) }
     })
-  }
+  }, [update])
+
+  // Le voyage partagé ouvert reste synchronisé, quelle que soit sa page.
+  const sync = useSync(trip, changeTrip)
 
   function page() {
     // « convert » ne peut pas être confondu avec l'identifiant d'un voyage.
     if (route.tripId === 'convert') return <ConverterView t={t} language={language} />
     if (route.tripId === 'nearby') return <NearbyView t={t} language={language} />
+    if (route.tripId === 'account') {
+      return <AccountView t={t} language={language} trips={data.trips} update={update} />
+    }
+    if (trip && route.date === 'share') {
+      return (
+        <ShareView
+          key={trip.id}
+          t={t}
+          language={language}
+          trip={trip}
+          onChange={(change) => changeTrip(trip.id, change)}
+          sync={sync}
+        />
+      )
+    }
     if (route.tripId === 'speak') return <ConversationView t={t} language={language} />
     if (route.tripId === 'voice') return <VoiceTestView t={t} language={language} />
     if (route.tripId === 'guide') {
@@ -185,7 +208,12 @@ export default function App() {
             </button>
           </div>
         ) : (
-          page()
+          <>
+            {trip?.share && route.date !== 'share' && (
+              <SyncStatus t={t} language={language} state={sync.state} onSync={sync.run} />
+            )}
+            {page()}
+          </>
         )}
       </main>
     </>

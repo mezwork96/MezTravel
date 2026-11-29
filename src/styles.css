@@ -602,6 +602,18 @@ main .segmented button[aria-pressed='true'] {
   user-select: text;
 }
 
+/* Partage. */
+.sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sync p {
+  margin: 0;
+}
+
 /* Questions et familles d'envies. */
 fieldset.question {
   border: 0;

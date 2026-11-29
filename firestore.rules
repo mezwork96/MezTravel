@@ -1,0 +1,58 @@
+rules_version = '2';
+
+// Voyages partagés : seuls le propriétaire et les personnes invitées par leur
+// e-mail confirmé peuvent y accéder. Tout le reste est refusé.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // L'e-mail doit être confirmé : sinon n'importe qui pourrait créer un accès
+    // avec l'adresse d'un invité.
+    function confirmed() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner() {
+      return resource.data.owner == request.auth.uid;
+    }
+
+    function isGuest() {
+      return request.auth.token.email.lower() in resource.data.invited;
+    }
+
+    function wellFormed(data) {
+      return data.keys().hasOnly(['owner', 'invited', 'version', 'content', 'updatedBy'])
+        && data.keys().hasAll(['owner', 'invited', 'version', 'content', 'updatedBy'])
+        && data.owner is string
+        && data.invited is list
+        && data.invited.size() <= 20
+        && data.version is int
+        && data.content is string
+        && data.content.size() <= 900000
+        && data.updatedBy == request.auth.uid;
+    }
+
+    match /trips/{tripId} {
+      allow read: if confirmed() && (isOwner() || isGuest());
+
+      allow create: if confirmed()
+        && wellFormed(request.resource.data)
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.version == 1
+        && request.resource.data.invited.size() == 0;
+
+      allow update: if confirmed()
+        && wellFormed(request.resource.data)
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.version == resource.data.version + 1
+        && (isOwner()
+          // Un invité change le voyage, jamais la liste des personnes.
+          || (isGuest() && request.resource.data.invited == resource.data.invited));
+
+      allow delete: if confirmed() && isOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

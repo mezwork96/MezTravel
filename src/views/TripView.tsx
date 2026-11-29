@@ -108,6 +108,10 @@ export default function TripView({ t, language, trip, onChange, onDelete }: Prop
             </span>
           </a>
 
+          <a className="card row-link money-link" href={link(trip.id, 'share')}>
+            <strong>👥 {t.shareTitle}</strong>
+          </a>
+
           <a className="card row-link money-link" href={link(trip.id, 'emergency')}>
             <strong>🆘 {t.emergencyTitle}</strong>
           </a>

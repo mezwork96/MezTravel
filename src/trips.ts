@@ -100,6 +100,7 @@ export type Trip = TripDetails & {
   stages?: Stage[] // parcours en plusieurs villes
   routeWishes?: RouteWishes
   mustDo?: string[] // lieux du guide à voir absolument (identifiants)
+  share?: { id: string } // voyage partagé en ligne (voir sync/)
   updatedAt: string
 }
 
@@ -339,6 +340,7 @@ function isTrip(value: unknown): boolean {
     (value.preferences === undefined || isPreferences(value.preferences)) &&
     isOptionalList(value.stages, isStage) &&
     (value.routeWishes === undefined || isRouteWishes(value.routeWishes)) &&
+    (value.share === undefined || hasStrings(value.share, ['id'])) &&
     (value.mustDo === undefined ||
       (Array.isArray(value.mustDo) && value.mustDo.every((id) => typeof id === 'string'))) &&
     // Sans monnaie des comptes, des dépenses n'auraient pas de sens.

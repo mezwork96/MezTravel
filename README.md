@@ -36,6 +36,10 @@ Les photos sont réduites sur le téléphone (sans la position GPS) et gardées 
 
 `src/questions.ts` : questions facultatives (pour tout le voyage ou une journée) ; chaque réponse modifie les règles de `src/planner.ts`. Dans le guide, un lieu peut être mis en favori pour un voyage (`mustDo`) : le planificateur le place en priorité. `highlight` : présenté comme incontournable par un office de tourisme. `booking` : réservation obligatoire, proposée dans « à réserver ».
 
+## Partage d’un voyage (en préparation)
+
+`src/sync/` : connexion par e-mail et mot de passe et voyages partagés avec Firebase (interfaces web, sans bibliothèque). Seuls le propriétaire et les e-mails invités **et confirmés** accèdent à un voyage : voir `firestore.rules`. Journal, photos et PDF restent sur le téléphone. En cas de modification du même élément sur deux téléphones, la version du téléphone qui synchronise est gardée. Les règles du fichier **sont installées dans la console depuis le 2026-11-29** (même texte, sans les commentaires ; à republier à la main après toute modification du fichier). Elles ont été essayées dans le simulateur de la console les 2026-11-28 et 2026-11-29 (21 cas : création, lecture, modification, suppression ; tous conformes). Le simulateur ne permet pas d’essayer les requêtes de liste (« voyages partagés avec moi ») : à vérifier avec de vrais comptes.
+
 ## Traducteur vocal
 
 `src/speech.ts` utilise la voix et le micro du navigateur (sans clé). `#/speak` : conversation à deux, une moitié d’écran par personne ; sans micro utilisable, on écrit ou on dicte avec le clavier. Les textes sont traduits par MyMemory, sauf les phrases de voyage incluses (`src/phrases.ts`), disponibles sans internet. La reconnaissance vocale dans l’app installée sur l’iPhone reste à confirmer sur un vrai appareil (`#/voice` : page d’essai).
