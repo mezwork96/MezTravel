@@ -13,6 +13,13 @@ export function attachments(trips: Trip[]): { id: string; name: string }[] {
   ])
 }
 
+// Rappel : la copie manque (null) ou date de plus de `days` jours. Dates AAAA-MM-JJ.
+export function backupState(last: string | null, now: string, days = 14): 'never' | 'old' | 'ok' {
+  if (!last || !/^\d{4}-\d{2}-\d{2}$/.test(last)) return 'never'
+  const age = (Date.parse(now) - Date.parse(last)) / 86_400_000
+  return age > days ? 'old' : 'ok'
+}
+
 export const fileIds = (trips: Trip[]) => attachments(trips).map((file) => file.id)
 
 export function writeBackup(backup: Backup): string {

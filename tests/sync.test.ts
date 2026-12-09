@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { backupState } from '../src/backup.ts'
 import { authError, CloudFailure, readDocument, toFields, type SharedTrip } from '../src/sync/cloud.ts'
 import { applyShared, merge, parseShared, toShared, type SharedContent } from '../src/sync/shared.ts'
 import { syncOnce } from '../src/sync/sync.ts'
@@ -15,6 +16,13 @@ const trip = (changes: Partial<Trip> = {}): Trip => ({
 })
 
 const titles = (c: SharedContent) => c.activities.map((a) => a.title)
+
+test('le rappel de copie de sécurité', () => {
+  assert.equal(backupState(null, '2027-04-20'), 'never')
+  assert.equal(backupState('n’importe quoi', '2027-04-20'), 'never')
+  assert.equal(backupState('2027-04-06', '2027-04-20'), 'ok')
+  assert.equal(backupState('2027-04-05', '2027-04-20'), 'old')
+})
 
 test('le journal, les photos et les PDF ne partent jamais en ligne', () => {
   const shared = toShared(trip({

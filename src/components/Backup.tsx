@@ -1,5 +1,5 @@
 import { useState, type ChangeEvent } from 'react'
-import { attachments, fileIds, fromBase64, readBackup, toBase64, writeBackup, type StoredFile } from '../backup'
+import { attachments, backupState, fileIds, fromBase64, readBackup, toBase64, writeBackup, type StoredFile } from '../backup'
 import { saveFile } from '../files'
 import { getFile, putFiles } from '../fileStore'
 import type { Dictionary } from '../i18n'
@@ -8,11 +8,23 @@ import { mergeData, today, type Data } from '../trips'
 
 type Props = { t: Dictionary; data: Data; update: Update }
 
-type Message = 'backupInvalid' | 'backupRestored' | 'backupFailed' | 'backupMissingFiles' | null
+const lastKey = 'meztravel.lastBackup'
+
+function readLast(): string | null {
+  try {
+    return localStorage.getItem(lastKey)
+  } catch {
+    return null
+  }
+}
+
+type Message ='backupInvalid' | 'backupRestored' | 'backupFailed' | 'backupMissingFiles' | null
 
 export default function Backup({ t, data, update }: Props) {
   const [message, setMessage] = useState<Message>(null)
   const [busy, setBusy] = useState(false)
+  const [last, setLast] = useState(readLast)
+  const state = backupState(last, today())
   // La copie est préparée d'abord, puis enregistrée par un second bouton :
   // l'iPhone n'ouvre le menu de partage que juste après un toucher.
   const [prepared, setPrepared] = useState<{ source: Data; text: string } | null>(null)
@@ -68,12 +80,31 @@ export default function Backup({ t, data, update }: Props) {
     <section className="card">
       <h2>{t.backupTitle}</h2>
       <p>{t.backupText}</p>
+      {data.trips.length > 0 && state !== 'ok' && (
+        <p className="card warning note" role="status">
+          {state === 'never' ? t.backupNever : t.backupOld}
+        </p>
+      )}
+      {state !== 'never' && (
+        <p className="muted">
+          {t.backupLast}: {last}
+        </p>
+      )}
       <div className="actions">
         {ready ? (
           <button
             type="button"
             className="primary"
-            onClick={() => saveFile(`meztravel-${today()}.json`, ready)}
+            onClick={async () => {
+              // La date n'est gardée que si la copie est vraiment enregistrée ou partagée.
+              if (!(await saveFile(`meztravel-${today()}.json`, ready))) return
+              try {
+                localStorage.setItem(lastKey, today())
+              } catch {
+                // Sans mémoire, le rappel reste affiché : sans gravité.
+              }
+              setLast(today())
+            }}
           >
             {t.backupDownload}
           </button>
