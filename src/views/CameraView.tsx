@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { readCache, writeCache } from '../cache'
 import type { Dictionary, Language } from '../i18n'
 import { getKey, GoogleFailure, googleRead, googleTranslate, looksLikeKey, setKey } from '../google'
-import { cleanScan, readText, stopReader } from '../ocr'
+import { cleanScan, readText, stopReader, type Layout } from '../ocr'
 import { link } from '../route'
 import { speak, stopSpeaking } from '../speech'
 import { QuotaError, translate, translationLanguages } from '../translate'
@@ -19,7 +19,7 @@ type Engine = 'free' | 'google'
 
 const maxLive = 10
 const liveEvery = 4000
-const maxSide = 1280
+const maxSide = 1800
 // Google n'a pas la limite de 500 octets de MyMemory.
 const googleBytes = 3000
 
@@ -46,7 +46,10 @@ const googleFailure =(error: GoogleFailure): Failure =>
   ({ key: 'googleKeyInvalid', quota: 'googleQuota', failed: 'googleFailed' } as const)[error.kind]
 
 export default function CameraView({ t, language }: Props) {
-  const saved = readCache<{ from: string; to: string; engine?: Engine }>('meztravel.camera')
+  const saved = readCache<{ from: string; to: string; engine?: Engine; layout?: Layout }>('meztravel.camera')
+  const [layout, setLayout] = useState<Layout>(
+    saved?.layout === 'sign' || saved?.layout === 'vertical' ? saved.layout : 'block',
+  )
   const [from, setFrom] = useState(saved?.from ?? 'ja')
   const [to, setTo] = useState(saved?.to ?? language)
   const [engine, setEngine] = useState<Engine>(saved?.engine === 'google' ? 'google' : 'free')
@@ -72,7 +75,10 @@ export default function CameraView({ t, language }: Props) {
   const liveCount = useRef(0)
   const request = useRef(0)
 
-  useEffect(() => writeCache('meztravel.camera', { from, to, engine }), [from, to, engine])
+  useEffect(() => writeCache('meztravel.camera', { from, to, engine, layout }), [from, to, engine, layout])
+
+  // Le texte vertical n'existe que pour le japonais.
+  const layoutNow: Layout = layout === 'vertical' && from !== 'ja' ? 'block' : layout
 
   // Avec Google, pas de mode direct : chaque lecture consomme du quota.
   useEffect(() => {
@@ -155,7 +161,7 @@ export default function CameraView({ t, language }: Props) {
       try {
         raw = google
           ? await googleRead(canvas.toDataURL('image/jpeg', 0.85).split(',')[1], apiKey)
-          : await withTimeout(readText(canvas, from, setStep), 90_000)
+          : await withTimeout(readText(canvas, from, setStep, layoutNow), 90_000)
       } catch (error) {
         // Un lecteur resté bloqué est jeté : l'essai suivant en prépare un neuf.
         if (!google) stopReader()
@@ -336,6 +342,29 @@ export default function CameraView({ t, language }: Props) {
           <p className="muted">{t.cameraFirstTime}</p>
         )}
         {select(t.fromCurrency, from, setFrom)}
+        {!google && (
+          <div>
+            <p className="muted">{t.layoutTitle}</p>
+            <div className="chips" role="group" aria-label={t.layoutTitle}>
+              {(from === 'ja' ? (['sign', 'block', 'vertical'] as const) : (['sign', 'block'] as const)).map(
+                (option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className="chip"
+                    aria-pressed={layoutNow === option}
+                    onClick={() => {
+                      setLayout(option)
+                      lastText.current = ''
+                    }}
+                  >
+                    {option === 'sign' ? t.layoutSign : option === 'block' ? t.layoutBlock : t.layoutVertical}
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+        )}
         <button
           type="button"
           className="wide"

@@ -38,17 +38,63 @@ export function cleanScan(raw: string, limit = maxBytes): { text: string; cut: b
   return { text, cut: false }
 }
 
-type Reader = { language: string; worker: { recognize: (image: HTMLCanvasElement) => Promise<{ data: { text: string } }>; terminate: () => Promise<unknown> } }
+type Reader = {
+  language: string
+  worker: {
+    recognize: (image: HTMLCanvasElement) => Promise<{ data: { text: string } }>
+    setParameters: (parameters: Record<string, string>) => Promise<unknown>
+    terminate: () => Promise<unknown>
+  }
+}
 let reader: Promise<Reader> | null = null
 let readerLanguage = ''
+
+// Type de scène : cartel ou étiquette (texte éparpillé), paragraphe, ou texte vertical
+// (japonais). Chaque type règle la façon dont Tesseract découpe l'image.
+export type Layout = 'sign' | 'block' | 'vertical'
+const segmentation: Record<Layout, string> = { sign: '11', block: '6', vertical: '5' }
+
+// Gris + étirement du contraste : aide quand l'image est terne, sombre ou en contre-jour.
+export function enhance(canvas: HTMLCanvasElement): void {
+  const context = canvas.getContext('2d')
+  if (!context) return
+  const image = context.getImageData(0, 0, canvas.width, canvas.height)
+  const pixels = image.data
+  const grey = new Uint8Array(pixels.length / 4)
+  const histogram = new Uint32Array(256)
+  for (let i = 0; i < grey.length; i++) {
+    const value = Math.round(0.299 * pixels[i * 4] + 0.587 * pixels[i * 4 + 1] + 0.114 * pixels[i * 4 + 2])
+    grey[i] = value
+    histogram[value]++
+  }
+  const edge = (share: number) => {
+    let sum = 0
+    for (let level = 0; level < 256; level++) {
+      sum += histogram[level]
+      if (sum >= grey.length * share) return level
+    }
+    return 255
+  }
+  const low = edge(0.01)
+  const high = edge(0.99)
+  // Image déjà contrastée : on garde seulement le gris.
+  const range = Math.max(high - low, 1)
+  const stretch = range < 200
+  for (let i = 0; i < grey.length; i++) {
+    const value = stretch ? Math.max(0, Math.min(255, Math.round(((grey[i] - low) * 255) / range))) : grey[i]
+    pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = value
+  }
+  context.putImageData(image, 0, 0)
+}
 
 // Un seul lecteur à la fois : il est refait quand la langue change.
 export async function readText(
   image: HTMLCanvasElement,
   language: string,
   stage?: (step: 'load' | 'read') => void,
+  layout: Layout = 'block',
 ): Promise<string> {
-  const codes = ocrLanguage(language)
+  const codes = layout === 'vertical' && language === 'ja' ? 'jpn_vert' : ocrLanguage(language)
   if (!reader || readerLanguage !== codes) {
     stage?.('load')
     const old = reader
@@ -73,6 +119,11 @@ export async function readText(
   }
   const { worker } = await reader
   stage?.('read')
+  await worker.setParameters({
+    tessedit_pageseg_mode: segmentation[codes === 'jpn_vert' ? 'vertical' : layout === 'vertical' ? 'block' : layout],
+    preserve_interword_spaces: '1',
+  })
+  enhance(image)
   const result = await worker.recognize(image)
   return result.data.text
 }
