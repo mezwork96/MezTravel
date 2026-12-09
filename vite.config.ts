@@ -13,6 +13,20 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,mjs,css,html,wasm,bcmap,ttf,pfb}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        // Le lecteur de texte (plusieurs Mo) n'est pas chargé à l'installation : le
+        // téléphone le garde la première fois qu'on s'en sert.
+        globIgnores: ['ocr/**'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.includes('/ocr/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ocr',
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 10 },
+            },
+          },
+        ],
       },
       includeAssets: ['icons/apple-touch-icon.png', 'icons/favicon.png'],
       manifest: {

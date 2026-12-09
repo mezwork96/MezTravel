@@ -24,9 +24,9 @@
     "world-atlas": "^2.0.2"
   },
   "scripts": {
-    "predev": "node scripts/copy-pdfjs.mjs",
+    "predev": "node scripts/copy-pdfjs.mjs && node scripts/copy-ocr.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/copy-pdfjs.mjs",
+    "prebuild": "node scripts/copy-pdfjs.mjs && node scripts/copy-ocr.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "icons": "node scripts/make-icons.mjs",

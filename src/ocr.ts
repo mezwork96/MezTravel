@@ -54,9 +54,16 @@ export async function readText(
     const old = reader
     old?.then((r) => r.worker.terminate()).catch(() => {})
     readerLanguage = codes
+    // Le script de travail et le moteur viennent de l'app (dossier ocr/) ; seules les
+    // données de langue sont téléchargées, une fois, puis gardées par le navigateur.
+    const base = `${import.meta.env.BASE_URL}ocr`
     reader = import('tesseract.js').then(async ({ createWorker }) => ({
       language: codes,
-      worker: await createWorker(codes.split('+')),
+      worker: await createWorker(codes.split('+'), 1, {
+        workerPath: `${base}/worker.min.js`,
+        corePath: base,
+        workerBlobURL: false,
+      }),
     }))
     // Un échec de téléchargement ne doit pas bloquer les essais suivants.
     reader.catch(() => {
