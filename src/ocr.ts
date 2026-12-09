@@ -43,9 +43,14 @@ let reader: Promise<Reader> | null = null
 let readerLanguage = ''
 
 // Un seul lecteur à la fois : il est refait quand la langue change.
-export async function readText(image: HTMLCanvasElement, language: string): Promise<string> {
+export async function readText(
+  image: HTMLCanvasElement,
+  language: string,
+  stage?: (step: 'load' | 'read') => void,
+): Promise<string> {
   const codes = ocrLanguage(language)
   if (!reader || readerLanguage !== codes) {
+    stage?.('load')
     const old = reader
     old?.then((r) => r.worker.terminate()).catch(() => {})
     readerLanguage = codes
@@ -60,6 +65,7 @@ export async function readText(image: HTMLCanvasElement, language: string): Prom
     })
   }
   const { worker } = await reader
+  stage?.('read')
   const result = await worker.recognize(image)
   return result.data.text
 }

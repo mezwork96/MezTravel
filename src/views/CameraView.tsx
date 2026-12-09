@@ -13,7 +13,7 @@ type Props = { t: Dictionary; language: Language }
 
 type Failure =
   | 'cameraDenied' | 'cameraUnavailable' | 'cameraNoText' | 'cameraOcrFailed' | 'translateQuota' | 'translateError'
-  | 'googleKeyMissing' | 'googleKeyInvalid' | 'googleQuota' | 'googleFailed'
+  | 'googleKeyMissing' | 'googleKeyInvalid' | 'googleQuota' | 'googleFailed' | 'cameraNotReady'
 type Result = { text: string; result: string; cut: boolean; from: string; to: string }
 type Engine = 'free' | 'google'
 
@@ -23,7 +23,26 @@ const maxSide = 1280
 // Google n'a pas la limite de 500 octets de MyMemory.
 const googleBytes = 3000
 
-const googleFailure = (error: GoogleFailure): Failure =>
+// Une lecture qui ne répond pas ne doit pas bloquer l'écran pour toujours.
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('timeout')), ms)
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        window.clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
+const detailOf = (error: unknown) => String(error instanceof Error ? error.message : error).slice(0, 160)
+
+const googleFailure =(error: GoogleFailure): Failure =>
   ({ key: 'googleKeyInvalid', quota: 'googleQuota', failed: 'googleFailed' } as const)[error.kind]
 
 export default function CameraView({ t, language }: Props) {
@@ -42,6 +61,9 @@ export default function CameraView({ t, language }: Props) {
   const [stopped, setStopped] = useState(false)
   const [done, setDone] = useState<Result | null>(null)
   const [speakFailed, setSpeakFailed] = useState(false)
+  // Étape en cours et détail technique de l'erreur, pour comprendre un blocage.
+  const [step, setStep] = useState<'load' | 'read' | 'translate' | null>(null)
+  const [detail, setDetail] = useState('')
 
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
@@ -104,13 +126,20 @@ export default function CameraView({ t, language }: Props) {
 
   // Une seule lecture à la fois ; en mode direct, un texte déjà traduit est ignoré.
   async function scan(source: CanvasImageSource, width: number, height: number, auto: boolean) {
-    if (busy.current || !width || !height) return
+    if (busy.current) return
+    if (!width || !height) {
+      // L'image de la caméra n'est pas encore arrivée : on le dit au lieu de ne rien faire.
+      if (!auto) setFailure('cameraNotReady')
+      return
+    }
     busy.current = true
     const id = ++request.current
     if (!auto) {
       setScanning(true)
       setFailure(null)
+      setDetail('')
     }
+    setStep(google ? 'read' : null)
     try {
       const canvas = document.createElement('canvas')
       const scale = Math.min(1, maxSide / Math.max(width, height))
@@ -126,10 +155,13 @@ export default function CameraView({ t, language }: Props) {
       try {
         raw = google
           ? await googleRead(canvas.toDataURL('image/jpeg', 0.85).split(',')[1], apiKey)
-          : await readText(canvas, from)
+          : await withTimeout(readText(canvas, from, setStep), 90_000)
       } catch (error) {
+        // Un lecteur resté bloqué est jeté : l'essai suivant en prépare un neuf.
+        if (!google) stopReader()
         if (id === request.current) {
           setFailure(error instanceof GoogleFailure ? googleFailure(error) : 'cameraOcrFailed')
+          if (!(error instanceof GoogleFailure)) setDetail(detailOf(error))
         }
         return
       }
@@ -142,6 +174,7 @@ export default function CameraView({ t, language }: Props) {
       if (auto && text === lastText.current) return
       lastText.current = text
       setSpeakFailed(false)
+      setStep('translate')
       const result = google ? await googleTranslate(text, from, to, apiKey) : await translate(text, from, to)
       if (id !== request.current) return
       setDone({ text, result, cut, from, to })
@@ -153,9 +186,13 @@ export default function CameraView({ t, language }: Props) {
     } catch (error) {
       if (id !== request.current) return
       if (error instanceof GoogleFailure) setFailure(googleFailure(error))
-      else setFailure(error instanceof QuotaError ? 'translateQuota' : 'translateError')
+      else {
+        setFailure(error instanceof QuotaError ? 'translateQuota' : 'translateError')
+        setDetail(detailOf(error))
+      }
     } finally {
       busy.current = false
+      setStep(null)
       if (!auto) setScanning(false)
     }
   }
@@ -359,11 +396,20 @@ export default function CameraView({ t, language }: Props) {
           />
         </label>
 
-        {scanning && !cameraOn && <p role="status">{t.cameraReading}</p>}
+        {scanning && (
+          <p role="status">
+            {step === 'load' ? t.cameraStepLoad : step === 'translate' ? t.cameraStepTranslate : t.cameraStepRead}
+          </p>
+        )}
         {stopped && <p role="status" className="muted">{t.cameraLiveStopped}</p>}
         {failure && (
           <p role="alert" className="error">
             {t[failure]}
+          </p>
+        )}
+        {failure && detail && (
+          <p className="muted">
+            {t.cameraDetail}: {detail}
           </p>
         )}
 
