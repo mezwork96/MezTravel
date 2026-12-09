@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { readCache, writeCache } from '../cache'
 import type { Dictionary, Language } from '../i18n'
+import { getKey, GoogleFailure, googleRead, googleTranslate, looksLikeKey, setKey } from '../google'
 import { cleanScan, readText, stopReader } from '../ocr'
 import { link } from '../route'
 import { speak, stopSpeaking } from '../speech'
@@ -10,17 +11,30 @@ import { QuotaError, translate, translationLanguages } from '../translate'
 
 type Props = { t: Dictionary; language: Language }
 
-type Failure = 'cameraDenied' | 'cameraUnavailable' | 'cameraNoText' | 'cameraOcrFailed' | 'translateQuota' | 'translateError'
+type Failure =
+  | 'cameraDenied' | 'cameraUnavailable' | 'cameraNoText' | 'cameraOcrFailed' | 'translateQuota' | 'translateError'
+  | 'googleKeyMissing' | 'googleKeyInvalid' | 'googleQuota' | 'googleFailed'
 type Result = { text: string; result: string; cut: boolean; from: string; to: string }
+type Engine = 'free' | 'google'
 
 const maxLive = 10
 const liveEvery = 4000
 const maxSide = 1280
+// Google n'a pas la limite de 500 octets de MyMemory.
+const googleBytes = 3000
+
+const googleFailure = (error: GoogleFailure): Failure =>
+  ({ key: 'googleKeyInvalid', quota: 'googleQuota', failed: 'googleFailed' } as const)[error.kind]
 
 export default function CameraView({ t, language }: Props) {
-  const saved = readCache<{ from: string; to: string }>('meztravel.camera')
+  const saved = readCache<{ from: string; to: string; engine?: Engine }>('meztravel.camera')
   const [from, setFrom] = useState(saved?.from ?? 'ja')
   const [to, setTo] = useState(saved?.to ?? language)
+  const [engine, setEngine] = useState<Engine>(saved?.engine === 'google' ? 'google' : 'free')
+  const [key, setKeyState] = useState(getKey)
+  const [draft, setDraft] = useState('')
+  const [keyMessage, setKeyMessage] = useState<'googleKeySaved' | 'googleKeyBad' | 'saveFailed' | null>(null)
+  const google = engine === 'google'
   const [cameraOn, setCameraOn] = useState(false)
   const [live, setLive] = useState(false)
   const [scanning, setScanning] = useState(false)
@@ -36,7 +50,12 @@ export default function CameraView({ t, language }: Props) {
   const liveCount = useRef(0)
   const request = useRef(0)
 
-  useEffect(() => writeCache('meztravel.camera', { from, to }), [from, to])
+  useEffect(() => writeCache('meztravel.camera', { from, to, engine }), [from, to, engine])
+
+  // Avec Google, pas de mode direct : chaque lecture consomme du quota.
+  useEffect(() => {
+    if (google) setLive(false)
+  }, [google])
 
   function shutCamera() {
     stream.current?.getTracks().forEach((track) => track.stop())
@@ -98,14 +117,23 @@ export default function CameraView({ t, language }: Props) {
       canvas.width = Math.round(width * scale)
       canvas.height = Math.round(height * scale)
       canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height)
-      let raw: string
-      try {
-        raw = await readText(canvas, from)
-      } catch {
-        if (id === request.current) setFailure('cameraOcrFailed')
+      const apiKey = key.trim()
+      if (google && !apiKey) {
+        setFailure('googleKeyMissing')
         return
       }
-      const { text, cut } = cleanScan(raw)
+      let raw: string
+      try {
+        raw = google
+          ? await googleRead(canvas.toDataURL('image/jpeg', 0.85).split(',')[1], apiKey)
+          : await readText(canvas, from)
+      } catch (error) {
+        if (id === request.current) {
+          setFailure(error instanceof GoogleFailure ? googleFailure(error) : 'cameraOcrFailed')
+        }
+        return
+      }
+      const { text, cut } = cleanScan(raw, google ? googleBytes : undefined)
       if (id !== request.current) return
       if (!text) {
         if (!auto) setFailure('cameraNoText')
@@ -114,7 +142,7 @@ export default function CameraView({ t, language }: Props) {
       if (auto && text === lastText.current) return
       lastText.current = text
       setSpeakFailed(false)
-      const result = await translate(text, from, to)
+      const result = google ? await googleTranslate(text, from, to, apiKey) : await translate(text, from, to)
       if (id !== request.current) return
       setDone({ text, result, cut, from, to })
       setFailure(null)
@@ -123,7 +151,9 @@ export default function CameraView({ t, language }: Props) {
         setStopped(true)
       }
     } catch (error) {
-      if (id === request.current) setFailure(error instanceof QuotaError ? 'translateQuota' : 'translateError')
+      if (id !== request.current) return
+      if (error instanceof GoogleFailure) setFailure(googleFailure(error))
+      else setFailure(error instanceof QuotaError ? 'translateQuota' : 'translateError')
     } finally {
       busy.current = false
       if (!auto) setScanning(false)
@@ -194,7 +224,80 @@ export default function CameraView({ t, language }: Props) {
 
       <section className="card">
         <p>{t.cameraIntro}</p>
-        <p className="muted">{t.cameraFirstTime}</p>
+        <div className="chips" role="group" aria-label={t.cameraEngine}>
+          {(['free', 'google'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              className="chip"
+              aria-pressed={engine === option}
+              onClick={() => {
+                setEngine(option)
+                lastText.current = ''
+                setDone(null)
+                setFailure(null)
+              }}
+            >
+              {option === 'free' ? t.engineFree : t.engineGoogle}
+            </button>
+          ))}
+        </div>
+        {google ? (
+          <div>
+            <label>
+              {t.googleKeyLabel}
+              <input
+                type="password"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={draft}
+                placeholder={key ? '••••••••••••' : ''}
+                onChange={(e) => {
+                  setDraft(e.target.value)
+                  setKeyMessage(null)
+                }}
+              />
+            </label>
+            <p className="muted">{t.googleKeyHelp}</p>
+            <div className="actions">
+              <button
+                type="button"
+                disabled={!draft}
+                onClick={() => {
+                  const value = draft.trim()
+                  if (!looksLikeKey(value)) return setKeyMessage('googleKeyBad')
+                  if (!setKey(value)) return setKeyMessage('saveFailed')
+                  setKeyState(value)
+                  setDraft('')
+                  setKeyMessage('googleKeySaved')
+                }}
+              >
+                {t.googleKeySave}
+              </button>
+              {key && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKey('')
+                    setKeyState('')
+                    setKeyMessage(null)
+                  }}
+                >
+                  {t.googleKeyRemove}
+                </button>
+              )}
+            </div>
+            {keyMessage && (
+              <p role="status" className={keyMessage === 'googleKeySaved' ? 'success' : 'error'}>
+                {t[keyMessage]}
+              </p>
+            )}
+            <p className="muted">{t.googleNoLive}</p>
+          </div>
+        ) : (
+          <p className="muted">{t.cameraFirstTime}</p>
+        )}
         {select(t.fromCurrency, from, setFrom)}
         <button
           type="button"
@@ -229,7 +332,7 @@ export default function CameraView({ t, language }: Props) {
               <input
                 type="checkbox"
                 checked={live}
-                disabled={from === to}
+                disabled={from === to || google}
                 onChange={(e) => setLive(e.target.checked)}
               />{' '}
               {t.cameraLive}
@@ -290,7 +393,7 @@ export default function CameraView({ t, language }: Props) {
             )}
           </>
         )}
-        <p className="card warning note">{t.translatePrivacy}</p>
+        <p className="card warning note">{google ? t.googlePrivacy : t.translatePrivacy}</p>
         <p className="muted">{t.cameraTips}</p>
         <p className="muted">
           <a href="https://github.com/naptha/tesseract.js" target="_blank" rel="noreferrer">
