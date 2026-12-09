@@ -44,6 +44,10 @@ Les photos sont réduites sur le téléphone (sans la position GPS) et gardées 
 
 `src/speech.ts` utilise la voix et le micro du navigateur (sans clé). `#/speak` : conversation à deux, une moitié d’écran par personne ; sans micro utilisable, on écrit ou on dicte avec le clavier. Les textes sont traduits par MyMemory, sauf les phrases de voyage incluses (`src/phrases.ts`), disponibles sans internet. La reconnaissance vocale dans l’app installée sur l’iPhone reste à confirmer sur un vrai appareil (`#/voice` : page d’essai).
 
+## Traduction par l’appareil photo
+
+`#/camera` (`src/ocr.ts`, `src/views/CameraView.tsx`) : le texte est lu sur le téléphone avec [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0), puis traduit par MyMemory comme dans le traducteur de texte. L’image ne part jamais ; seul le texte lu est envoyé. La première fois, le lecteur et les données de langue sont téléchargés depuis le CDN jsDelivr (internet nécessaire), puis gardés par le navigateur. Le mode direct lit toutes les 4 secondes et s’arrête après 10 traductions (quota gratuit de MyMemory). Texte vertical ou manuscrit mal lu. Non essayé sur un vrai iPhone (la caméra n’est pas disponible dans l’aperçu du PC). L’option Google Vision + Google Translate n’existe pas encore : elle demandera une clé saisie par l’utilisateur, gardée seulement sur le téléphone.
+
 ## Traduction de texte
 
 [MyMemory](https://mymemory.translated.net/doc/spec.php) : à la demande seulement, un paragraphe de 500 octets au maximum, sans adresse e-mail (limite anonyme). Ses [conditions](https://mymemory.translated.net/terms-and-conditions) prévoient la conservation des textes envoyés : l’avertissement à l’écran doit rester.

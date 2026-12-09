@@ -61,6 +61,10 @@ export default function TripList({ t, language, data, update }: Props) {
         <strong>🈂️ {t.translator}</strong>
       </a>
 
+      <a className="card row-link money-link" href={link('camera')}>
+        <strong>📷 {t.cameraTitle}</strong>
+      </a>
+
       <a className="card row-link money-link" href={link('account')}>
         <strong>👥 {t.accountTitle}</strong>
       </a>

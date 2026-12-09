@@ -10,6 +10,7 @@ import { useSync } from './sync/useSync'
 import { listDays, upsert, type Trip } from './trips'
 import AccountView from './views/AccountView'
 import BookingsView from './views/BookingsView'
+import CameraView from './views/CameraView'
 import ConversationView from './views/ConversationView'
 import ConverterView from './views/ConverterView'
 import DayView from './views/DayView'
@@ -69,6 +70,7 @@ export default function App() {
       return <GuideView t={t} language={language} trips={data.trips} onChange={changeTrip} />
     }
     if (route.tripId === 'translate') return <TranslatorView t={t} language={language} />
+    if (route.tripId === 'camera') return <CameraView t={t} language={language} />
     if (route.tripId === 'emergency') {
       return <EmergencyView t={t} language={language} onCountry={() => {}} />
     }
